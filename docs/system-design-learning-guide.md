@@ -19,23 +19,28 @@ two users to purchase the same seat under concurrent requests. See
 
 ## 2. Request path and architecture
 
-The browser calls Flask over HTTP. Flask validates the request, authenticates
-the user, and asks PostgreSQL to read or change authoritative state. Redis may
-speed up reads or provide coordination, and Celery processes work after the
-request. The frontend receives a response and may also receive a realtime
-invalidation event.
+The browser calls the Flask API gateway over HTTP. The gateway authenticates
+the user and routes Catalog and Payment requests to their services. Booking
+and seat changes still use PostgreSQL transactions in the API; Kafka carries
+payment outcomes to a Booking/Inventory consumer and booking events to the
+Notifications consumer. Redis serves cache, rate-limit, Celery, and realtime
+roles.
 
 ```text
-Browser -> Flask API -> PostgreSQL (truth)
-             |             |
-             +-> Redis    +-> committed outbox -> Celery -> notification
-             +-> Socket.IO -> browsers in a show room
+Browser -> API gateway -> Catalog / Payments
+                  |                |
+                  +-> PostgreSQL <-+ outbox -> Kafka
+                         |                     +-> Booking/Inventory consumer
+                         +-> Redis              +-> Notifications -> SMTP/SES
+                         +-> Socket.IO -> browsers
 ```
 
-The application is currently a modular monolith: one deployable Flask
-application with clear modules for auth, catalogue, holds, bookings, and jobs.
-This keeps the learning and deployment surface small while preserving useful
-boundaries. See [architecture](architecture.md).
+The application is in incremental extraction. Catalog, Booking/Inventory, and
+Payments run as separate HTTP processes behind the existing gateway; Auth
+remains in the gateway. The Booking/Inventory saga and Notifications run as
+separate Kafka consumers. Service-owned data schemas are still being
+migrated from the legacy shared PostgreSQL schema. See
+[architecture](architecture.md).
 
 ## 3. PostgreSQL as source of truth
 

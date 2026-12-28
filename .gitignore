@@ -30,3 +30,11 @@ Thumbs.db
 *.log
 coverage.xml
 load-tests/*.csv
+
+# Deployment secrets, database archives and CI image bundles
+*.dump
+*.dump.partial
+*.pem
+*.key
+images.tar.gz
+SHA256SUMS

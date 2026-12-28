@@ -4,6 +4,8 @@
 >
 > **Local-development constraint:** Do **not** use Docker locally. PostgreSQL, Redis, Python, and Node.js must run as native local installations to reduce laptop CPU, RAM, and heat. Docker may be introduced later on the AWS server for deployment only.
 >
+> **Architecture update (2026-12-16):** The user superseded the original no-local-Docker and modular-monolith-only constraints. The active direction is incremental Catalog, Payments, Booking/Inventory, and Notifications service extraction, Kafka domain events, Mailpit locally, and SES as the production email adapter. See `docs/decisions/007-kafka-service-extraction.md` for what is currently extracted and what remains on the shared database.
+>
 > **Primary learning goal:** The project exists to learn system design practically. Correctness, explanation, testing, documentation, and measured experiments are more important than generating code quickly.
 
 ---

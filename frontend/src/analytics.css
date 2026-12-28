@@ -1,0 +1,185 @@
+﻿.ops .insights {
+  min-width: 0;
+}
+.insights .filters label {
+  flex: 1 1 150px;
+}
+.ops .insights .line.filters select {
+  max-width: 100%;
+  flex: auto;
+}
+.ops .insights .tabs {
+  border-bottom: 1px solid var(--border);
+  gap: 4px;
+}
+.ops .insights .tabs button {
+  border-radius: 0;
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  font-size: 14px;
+}
+.ops .insights .tabs button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.insights .tabs strong {
+  margin-left: auto;
+  font-size: 12px;
+  background: #eae6ff;
+  color: #5142af;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+.insights .delta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  margin-top: 10px;
+  opacity: 0.83;
+}
+.insights > article {
+  margin: 18px 0;
+}
+.ops .insights article > .line:first-child {
+  margin-top: 0;
+}
+.insights article .muted {
+  margin: 9px 0 14px;
+  font-size: 13px;
+}
+.chart-note,
+.chart-note span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chart-note {
+  gap: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  margin: 16px 0;
+}
+.chart-note span:before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background: #09857f;
+  border-radius: 50%;
+}
+.chart-note span:nth-child(2):before {
+  background: #6151db;
+}
+.chart-note span:last-child:before {
+  background: #c15166;
+}
+.insights .recharts-wrapper {
+  font-size: 12px;
+}
+.report-scroll,
+.heat {
+  overflow: auto;
+  max-height: 480px;
+  scrollbar-width: thin;
+}
+.ops .report-scroll :is(th, td) {
+  min-width: 95px;
+  padding: 14px 10px;
+  text-align: right;
+}
+.ops .report-scroll tr > :first-child {
+  text-align: left;
+  min-width: 175px;
+}
+.ops .report-scroll th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.ops .report-scroll td button {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.ops form.cost {
+  width: 180px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+.cost input {
+  width: 100%;
+}
+.heat > div {
+  display: grid;
+  grid-auto-columns: 56px;
+  grid-template-columns: 32px;
+  gap: 5px;
+  margin: 6px 0;
+  width: max-content;
+  align-items: center;
+}
+.heat b {
+  position: sticky;
+  left: 0;
+  background: white;
+  overflow-wrap: anywhere;
+}
+.heat span {
+  display: grid;
+  text-align: center;
+  padding: 8px 0;
+  font-weight: 680;
+  font-size: 13px;
+  border-radius: 8px;
+  gap: 4px;
+}
+.heat span small {
+  display: block;
+  font-size: 11px;
+  font-weight: 520;
+}
+@media (max-width: 650px) {
+  .ops .insights h1 {
+    flex-basis: 100%;
+    margin: 0;
+  }
+  .ops .insights .filters {
+    gap: 10px;
+  }
+  .ops .insights .filters label {
+    flex-basis: 125px;
+  }
+  .insights .tabs strong {
+    font-size: 11px;
+  }
+  .ops .insights .tabs button {
+    padding: 8px;
+  }
+  .ops .insights .tiles article {
+    padding: 14px 10px;
+  }
+  .ops .insights .tiles article h2 {
+    font-size: 20px;
+  }
+  .insights .delta {
+    font-size: 11px;
+  }
+  .ops .insights article > .line select {
+    width: 100%;
+  }
+}
+.ops .report-scroll thead {
+  display: table-header-group;
+}
+.ops .report-scroll table {
+  min-width: max-content;
+}
+.ops .report-scroll tr > :first-child {
+  max-width: 320px;
+  white-space: normal;
+}

@@ -13,6 +13,8 @@
 | python-dotenv | Environment loading | Loads local `.env` configuration without putting secrets in source code. |
 | Redis-py | Redis client | Stores TTL hints and is the transport for Celery; it is never the inventory authority. |
 | Celery | Background task queue | Runs expiration cleanup and outbox processing outside HTTP requests. |
+| kafka-python | Kafka client | Publishes outbox events and consumes payment/booking events with manual offset commits. |
+| boto3 | AWS SDK | Sends production notification email through SES. |
 | Argon2-cffi | Password hashing | Uses a deliberately expensive password hash instead of storing credentials directly. |
 | PyJWT | JWT encoding/decoding | Creates short-lived access tokens and refresh-token claims. Refresh sessions remain revocable in PostgreSQL. |
 | Flask-Cors | Development CORS headers | Allows the Vite development origin to call the Flask API. This must be tightened for production. |

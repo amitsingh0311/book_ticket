@@ -1,4 +1,4 @@
-"""Catalogue and scheduling models. Availability is added later on show_seats."""
+﻿"""Catalogue and scheduling models. Availability is added later on show_seats."""
 
 from datetime import datetime, timezone
 
@@ -50,6 +50,8 @@ class Seat(db.Model):
     row_label: Mapped[str] = mapped_column(String(10), nullable=False)
     seat_number: Mapped[int] = mapped_column(Integer, nullable=False)
     category: Mapped[str] = mapped_column(String(30), nullable=False, default="STANDARD")
+    accessible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    aisle_after: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     auditorium: Mapped[Auditorium] = relationship(back_populates="seats")
@@ -58,6 +60,8 @@ class Seat(db.Model):
 
 class Event(db.Model):
     __tablename__ = "events"
+    venue_id: Mapped[int | None] = mapped_column(ForeignKey("venues.id"), index=True)
+    poster_url: Mapped[str | None] = mapped_column(String(2048))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(250), nullable=False, index=True)
@@ -74,6 +78,7 @@ class Event(db.Model):
 
 class Show(db.Model):
     __tablename__ = "shows"
+    reported_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     event_id: Mapped[int] = mapped_column(ForeignKey("events.id"), nullable=False, index=True)
@@ -98,6 +103,9 @@ class ShowSeat(db.Model):
     id: Mapped[int] = mapped_column(primary_key=True)
     show_id: Mapped[int] = mapped_column(ForeignKey("shows.id"), nullable=False, index=True)
     seat_id: Mapped[int] = mapped_column(ForeignKey("seats.id"), nullable=False, index=True)
+    accessible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    aisle_after: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    category: Mapped[str] = mapped_column(String(30), nullable=False, default="STANDARD")
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="AVAILABLE", index=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -107,3 +115,20 @@ class ShowSeat(db.Model):
     seat: Mapped[Seat] = relationship()
     hold_items: Mapped[list["HoldItem"]] = relationship(back_populates="show_seat")
     __table_args__ = (db.UniqueConstraint("show_id", "seat_id", name="uq_show_seats_show_seat"), db.Index("ix_show_seats_show_status", "show_id", "status"))
+
+
+class Assignment(db.Model):
+    __tablename__ = "admin_venue_assignments"
+    user_id = db.Column(db.ForeignKey("users.id"), primary_key=True)
+    venue_id = db.Column(db.ForeignKey("venues.id"), primary_key=True, index=True)
+
+
+class Audit(db.Model):
+    __tablename__ = "admin_audit_logs"
+    id = db.Column(db.Integer, primary_key=True)
+    actor_id = db.Column(db.ForeignKey("users.id"), nullable=False)
+    venue_id = db.Column(db.ForeignKey("venues.id"), index=True)
+    action = db.Column(db.String(80), nullable=False)
+    entity_id = db.Column(db.Integer, nullable=False)
+    changes = db.Column(db.JSON, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utc_now, nullable=False)

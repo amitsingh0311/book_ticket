@@ -1,0 +1,21 @@
+# Optional overlay. Certificates and CA trust must exist on the Docker host.
+x-logging: &collector
+  logging: !override
+    driver: syslog
+    options:
+      syslog-address: ${SYSLOG_TLS_ADDRESS:?Set tcp+tls://host:port}
+      syslog-format: rfc5424micro
+      tag: "tonight/{{.Name}}"
+      mode: non-blocking
+      max-buffer-size: "4m"
+services:
+  api: *collector
+  notifications: *collector
+  mail-consumer: *collector
+  scheduler: *collector
+  worker: *collector
+  consumer: *collector
+  migrate: *collector
+  backup: *collector
+  edge: *collector
+  metrics: *collector

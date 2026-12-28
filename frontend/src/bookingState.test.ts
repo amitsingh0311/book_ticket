@@ -17,3 +17,12 @@ describe("booking state rules", () => {
     expect(canSelectAnotherSeat(10)).toBe(false);
   });
 });
+
+import { refundLabel, refundPending } from "./bookingState";
+
+it("tracks only unsettled refunds and never presents review as success", () => {
+  const refund = { payment_id: "p", reference: null, simulated: true, currency: "INR", amount: "1.00" };
+  expect(refundPending({...refund, status: "REFUND_PROCESSING"})).toBe(true);
+  expect(refundPending({...refund, status: "REFUNDED"})).toBe(false);
+  expect(refundLabel("REFUND_REVIEW")).toContain("Contact support");
+});

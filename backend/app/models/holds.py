@@ -33,7 +33,7 @@ class HoldItem(db.Model):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     hold_id: Mapped[str] = mapped_column(ForeignKey("seat_holds.id"), nullable=False)
-    show_seat_id: Mapped[int] = mapped_column(ForeignKey("show_seats.id"), nullable=False)
+    show_seat_id: Mapped[int] = mapped_column(ForeignKey("show_seats.id"), nullable=False, index=True)
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
 
     hold: Mapped[SeatHold] = relationship(back_populates="items")

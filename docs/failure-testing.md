@@ -7,11 +7,18 @@ cd backend
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Expected result currently: `22 passed`.
+The backend suite currently contains 33 tests. The extracted notification
+service has two additional template tests under `services/notifications`.
 
 Covered failures include invalid credentials, rate limiting, Redis failure
 during a hold, partial multi-seat conflicts, duplicate webhook delivery,
 expired holds, failed payments, and cancellation rules.
+
+Payment outcomes are processed asynchronously when `PAYMENT_SERVICE_URL` is
+configured. To exercise that path, send a simulated payment success, then poll
+the booking until confirmed. A payment that arrives after its hold expires
+must transition the booking to `EXPIRED` and enqueue `PAYMENT_REFUND_REQUIRED`;
+it must never mark the seats booked again.
 
 Manual dependency experiment:
 

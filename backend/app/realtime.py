@@ -19,5 +19,9 @@ def leave_show(show_id: int):
 
 
 def publish_seat_status(show_id: int, seat_ids: list[int], status: str, seat_map_version: int) -> None:
-    socketio.emit("SEAT_STATUS_CHANGED", {"type": "SEAT_STATUS_CHANGED", "show_id": show_id, "seat_ids": seat_ids, "status": status, "seat_map_version": seat_map_version}, room=f"show:{show_id}")
+    try:
+        socketio.emit("SEAT_STATUS_CHANGED", {"type": "SEAT_STATUS_CHANGED", "show_id": show_id, "seat_ids": seat_ids, "status": status, "seat_map_version": seat_map_version}, room=f"show:{show_id}")
 
+    except Exception:
+        from flask import current_app
+        current_app.logger.exception("Seat update delivery failed for show %s", show_id)

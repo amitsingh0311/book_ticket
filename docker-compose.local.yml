@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: ticket_app_local
       POSTGRES_DB: ticket_booking
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - ticket_booking_postgres_data:/var/lib/postgresql
       - ./infra/local/postgres/init:/docker-entrypoint-initdb.d:ro
@@ -21,7 +21,7 @@ services:
     image: redis:7-alpine
     container_name: ticket-booking-redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - ticket_booking_redis_data:/data
     healthcheck:
@@ -30,7 +30,280 @@ services:
       timeout: 3s
       retries: 10
 
+  api:
+    build:
+      context: ./backend
+    container_name: ticket-booking-api
+    environment:
+      HOST: 0.0.0.0
+      PORT: 5000
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://ticket_app:ticket_app_local@postgres:5432/ticket_booking
+      REDIS_URL: redis://redis:6379/0
+      SOCKETIO_REDIS_URL: redis://redis:6379/3
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      BOOKING_EVENTS_TOPIC: booking.events.v1
+      PAYMENT_EVENTS_TOPIC: payment.events.v1
+      CATALOG_SERVICE_URL: http://catalog-service:5002
+      PAYMENT_SERVICE_URL: http://payment-service:5003
+      BOOKING_SERVICE_URL: http://booking-service:5004
+      NOTIFICATION_SERVICE_URL: http://notification-service:5001
+      FRONTEND_URL: http://localhost:5173
+      EMAIL_ACTION_TOKEN_MINUTES: 30
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-local-internal-service-token-change-me}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-jwt-secret-change-me-32-bytes}
+      SECRET_KEY: ${SECRET_KEY:-local-secret-change-me}
+      CORS_ORIGIN: http://localhost:5173
+    ports:
+      - "127.0.0.1:5000:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      catalog-service:
+        condition: service_started
+      payment-service:
+        condition: service_started
+      booking-service:
+        condition: service_started
+
+  catalog-service:
+    build:
+      context: ./backend
+    container_name: ticket-booking-catalog
+    command: ["python", "catalog_service.py"]
+    environment:
+      HOST: 0.0.0.0
+      PORT: 5002
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://ticket_app:ticket_app_local@postgres:5432/ticket_booking
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-jwt-secret-change-me-32-bytes}
+      CORS_ORIGIN: http://localhost:5173
+    ports:
+      - "127.0.0.1:5002:5002"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5002/health/ready', timeout=2)"]
+      interval: 10s
+      timeout: 4s
+      retries: 8
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  payment-service:
+    build:
+      context: ./backend
+    container_name: ticket-booking-payments
+    command: ["python", "payment_service.py"]
+    environment:
+      APP_ENV: development
+      HOST: 0.0.0.0
+      PORT: 5003
+      DATABASE_URL: postgresql+psycopg://ticket_app:ticket_app_local@postgres:5432/ticket_booking
+      REDIS_URL: redis://redis:6379/0
+      SOCKETIO_REDIS_URL: redis://redis:6379/3
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      BOOKING_EVENTS_TOPIC: booking.events.v1
+      PAYMENT_EVENTS_TOPIC: payment.events.v1
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-jwt-secret-change-me-32-bytes}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-SIMULATED}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+    ports:
+      - "127.0.0.1:5003:5003"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5003/health/ready', timeout=2)"]
+      interval: 10s
+      timeout: 4s
+      retries: 8
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  booking-service:
+    build:
+      context: ./backend
+    container_name: ticket-booking-booking
+    command: ["python", "booking_service.py"]
+    environment:
+      APP_ENV: development
+      HOST: 0.0.0.0
+      PORT: 5004
+      DATABASE_URL: postgresql+psycopg://ticket_app:ticket_app_local@postgres:5432/ticket_booking
+      REDIS_URL: redis://redis:6379/0
+      SOCKETIO_REDIS_URL: redis://redis:6379/3
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-jwt-secret-change-me-32-bytes}
+      CORS_ORIGIN: http://localhost:5173
+    ports:
+      - "127.0.0.1:5004:5004"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5004/health/ready', timeout=2)"]
+      interval: 10s
+      timeout: 4s
+      retries: 8
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  booking-consumer:
+    build:
+      context: ./backend
+    container_name: ticket-booking-saga
+    command: ["python", "booking_consumer.py"]
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://ticket_app:ticket_app_local@postgres:5432/ticket_booking
+      REDIS_URL: redis://redis:6379/0
+      SOCKETIO_REDIS_URL: redis://redis:6379/3
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      PAYMENT_EVENTS_TOPIC: payment.events.v1
+      BOOKING_EVENTS_TOPIC: booking.events.v1
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-jwt-secret-change-me-32-bytes}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  celery-worker:
+    build:
+      context: ./backend
+    container_name: ticket-booking-worker
+    command: ["celery", "-A", "celery_worker.celery", "worker", "--loglevel=INFO"]
+    environment:
+      APP_ENV: development
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-SIMULATED}
+      RAZORPAY_REFUNDS_ENABLED: ${RAZORPAY_REFUNDS_ENABLED:-false}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      DATABASE_URL: postgresql+psycopg://ticket_app:ticket_app_local@postgres:5432/ticket_booking
+      REDIS_URL: redis://redis:6379/0
+      SOCKETIO_REDIS_URL: redis://redis:6379/3
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      BOOKING_EVENTS_TOPIC: booking.events.v1
+      PAYMENT_EVENTS_TOPIC: payment.events.v1
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-jwt-secret-change-me-32-bytes}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-local-internal-service-token-change-me}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  celery-beat:
+    build:
+      context: ./backend
+    container_name: ticket-booking-beat
+    command: ["celery", "-A", "celery_worker.celery", "beat", "--loglevel=INFO"]
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://ticket_app:ticket_app_local@postgres:5432/ticket_booking
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      BOOKING_EVENTS_TOPIC: booking.events.v1
+      PAYMENT_EVENTS_TOPIC: payment.events.v1
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-jwt-secret-change-me-32-bytes}
+    depends_on:
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  kafka:
+    image: apache/kafka:3.9.1
+    container_name: ticket-booking-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:29093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    ports:
+      - "127.0.0.1:9092:9092"
+    volumes:
+      - ticket_booking_kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  mailpit:
+    image: axllent/mailpit:v1.22
+    container_name: ticket-booking-mailpit
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
+  notification-service:
+    build:
+      context: ./services/notifications
+    container_name: ticket-booking-notifications
+    environment:
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      NOTIFICATION_DATABASE_URL: postgresql://ticket_app:ticket_app_local@postgres:5432/ticket_booking
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      BOOKING_EVENTS_TOPIC: booking.events.v1
+      NOTIFICATION_GROUP_ID: notification-service
+      AUTH_SERVICE_URL: http://api:5000
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-local-internal-service-token-change-me}
+      EMAIL_PROVIDER: smtp
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      EMAIL_FROM: tickets@example.local
+    ports:
+      - "127.0.0.1:5001:5001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5001/health/ready', timeout=2)"]
+      interval: 10s
+      timeout: 4s
+      retries: 8
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+      api:
+        condition: service_started
+
 volumes:
   ticket_booking_postgres_data:
   ticket_booking_redis_data:
-
+  ticket_booking_kafka_data:

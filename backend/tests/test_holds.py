@@ -31,8 +31,11 @@ def hold_client():
 
 
 def register(client, email):
-    response = client.post("/api/v1/auth/register", json={"email": email, "password": "correct horse battery", "full_name": "Customer"})
-    return response.get_json()["access_token"]
+    response = client.post("/api/v1/auth/register", json={"email": email, "full_name": "Customer"})
+    assert response.status_code == 202
+    action_token = client.application.extensions["test_email_action_tokens"][(email, "SET_PASSWORD")]
+    activated = client.post("/api/v1/auth/set-password", json={"token": action_token, "password": "correct horse battery"})
+    return activated.get_json()["access_token"]
 
 
 def hold(client, token, seat_ids, key):
@@ -88,3 +91,34 @@ def test_multi_seat_conflict_rolls_back_available_seat(hold_client):
     seats = hold_client.get("/api/v1/shows/1/seats").get_json()["items"]
     assert seats[0]["status"] == "HELD"
     assert seats[1]["status"] == "AVAILABLE"
+
+
+def test_postgres_contention(hold_client):
+    from concurrent.futures import ThreadPoolExecutor
+    from time import perf_counter
+    if db.engine.dialect.name != "postgresql":
+        pytest.skip("requires PostgreSQL row locks")
+    token = register(hold_client, "race@example.com")
+    app = hold_client.application
+
+    def attempt(index):
+        start = perf_counter()
+        result = app.test_client().post("/api/v1/shows/1/holds", json={"show_seat_ids": [1]},
+            headers={"Authorization": f"Bearer {token}", "Idempotency-Key": f"race-{index}"})
+        return result.status_code, perf_counter() - start
+
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        results = list(pool.map(attempt, range(100)))
+    codes, times = zip(*results)
+    print("p50/p95/p99 ms", [round(sorted(times)[i] * 1000) for i in (49, 94, 98)])
+    assert codes.count(201) == 1 and codes.count(409) == 99
+
+
+def test_redis_outage_skips_optional_writes(hold_client):
+    token = register(hold_client, "offline@example.com")
+    client = hold_client.application.extensions["redis"]
+    client.reset_mock()
+    client.incr.side_effect = ConnectionError("offline")
+    assert hold(hold_client, token, [1], "offline").status_code == 201
+    client.setex.assert_not_called()
+    client.delete.assert_not_called()

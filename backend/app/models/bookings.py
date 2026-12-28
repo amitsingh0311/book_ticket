@@ -1,4 +1,4 @@
-"""Bookings, payments, webhook deduplication, and outbox records."""
+﻿"""Bookings, payments, webhook deduplication, and outbox records."""
 
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -14,7 +14,27 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class Promotion(db.Model):
+    __tablename__ = "promotions"
+    id = db.Column(db.Integer, primary_key=True)
+    venue_id = db.Column(ForeignKey("venues.id"), nullable=False, index=True)
+    event_id = db.Column(ForeignKey("events.id"))
+    code = db.Column(String(24), nullable=False)
+    kind = db.Column(String(8), nullable=False)
+    value = db.Column(Numeric(10, 2), nullable=False)
+    minimum = db.Column(Numeric(10, 2), nullable=False)
+    discoverable = db.Column(db.Boolean, nullable=False, server_default=db.false())
+    first_only = db.Column(db.Boolean, nullable=False)
+    max_uses = db.Column(db.Integer, nullable=False)
+    expires_at = db.Column(DateTime(timezone=True), nullable=False)
+    active = db.Column(db.Boolean, nullable=False, default=True)
+    __table_args__ = (db.UniqueConstraint("venue_id", "code", name="uq_venue_code"),)
+
+
 class Booking(db.Model):
+    promotion_id = db.Column(ForeignKey("promotions.id"), index=True)
+    promotion = relationship(Promotion)
+    discount = db.Column(Numeric(10, 2), nullable=False, server_default="0")
     __tablename__ = "bookings"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -41,13 +61,16 @@ class BookingItem(db.Model):
     id: Mapped[int] = mapped_column(primary_key=True)
     booking_id: Mapped[str] = mapped_column(ForeignKey("bookings.id"), nullable=False)
     show_seat_id: Mapped[int] = mapped_column(ForeignKey("show_seats.id"), nullable=False)
+    ticket_code: Mapped[str | None] = mapped_column(String(32))
+    admitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    admitted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     seat_label: Mapped[str] = mapped_column(String(30), nullable=False)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     is_active: Mapped[bool] = mapped_column(nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     booking: Mapped[Booking] = relationship(back_populates="items")
-    __table_args__ = (db.UniqueConstraint("booking_id", "show_seat_id", name="uq_booking_items_booking_seat"),)
+    __table_args__ = (db.Index("uq_ticket_code", "ticket_code", unique=True), db.UniqueConstraint("booking_id", "show_seat_id", name="uq_booking_items_booking_seat"),)
 
 
 class Payment(db.Model):
@@ -56,7 +79,15 @@ class Payment(db.Model):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     booking_id: Mapped[str] = mapped_column(ForeignKey("bookings.id"), nullable=False, index=True)
     provider: Mapped[str] = mapped_column(String(50), nullable=False, default="SIMULATED")
+    gateway_mode: Mapped[str | None] = mapped_column(String(12))
+    check_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    check_issue: Mapped[str | None] = mapped_column(String(80))
     provider_payment_id: Mapped[str | None] = mapped_column(String(100), unique=True, nullable=True)
+    provider_refund_id: Mapped[str | None] = mapped_column(String(100), unique=True)
+    refund_reason: Mapped[str | None] = mapped_column(String(70))
+    refund_attempts: Mapped[int] = mapped_column(default=0, server_default="0")
+    refund_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     provider_order_id: Mapped[str | None] = mapped_column(String(100), unique=True, nullable=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
@@ -119,3 +150,12 @@ class Notification(db.Model):
     channel: Mapped[str] = mapped_column(String(30), nullable=False, default="SIMULATED_EMAIL")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="SENT")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class ConsumedDomainEvent(db.Model):
+    """Idempotency ledger for independently running domain consumers."""
+    __tablename__ = "consumed_domain_events"
+
+    event_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    consumer: Mapped[str] = mapped_column(String(100), primary_key=True)
+    processed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

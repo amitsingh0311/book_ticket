@@ -155,13 +155,14 @@ A late payment success cannot book a released seat. It becomes
 `REFUND_REQUIRED`. Duplicate provider callbacks are identified by unique event
 IDs.
 
-## 8. Celery and the outbox
+## 8. Kafka, Celery, and the outbox
 
-The booking transaction writes an outbox event at the same time as
-confirmation. The API does not wait for notification delivery. Celery later
-locks pending events with `SKIP LOCKED`, creates an idempotent notification,
-and marks the event processed. If the worker is down, the booking remains
-correct and the event waits.
+The payment callback writes its state and an outbox row in one transaction.
+Celery Beat invokes the outbox publisher, which locks pending rows with
+`SKIP LOCKED`, publishes to Kafka, and marks them processed after broker
+acknowledgement. The Booking/Inventory consumer validates the hold and confirms
+the booking in a separate transaction. A second outbox event triggers the
+Notifications consumer. If a consumer is down, the event remains in Kafka.
 
 ## 9. Frontend state
 
