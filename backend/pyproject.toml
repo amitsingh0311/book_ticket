@@ -8,6 +8,8 @@ version = "0.1.0"
 description = "Learning-focused ticket booking system backend"
 requires-python = ">=3.12"
 dependencies = [
+  "gunicorn==25.3.0; sys_platform != 'win32'",
+  "tzdata>=2024.1",
   "Flask>=3.1,<4",
   "Flask-SQLAlchemy>=3.1,<4",
   "alembic>=1.15,<2",
@@ -20,8 +22,11 @@ dependencies = [
   "email-validator>=2.2,<3",
   "Flask-Cors>=5,<7",
   "celery>=5.4,<6",
+  "packaging>=21",
+  "kafka-python>=2.0.2,<3",
   "Flask-SocketIO>=5.5,<6",
   "prometheus-client>=0.21,<1",
+  "requests>=2.32,<3",
   "razorpay>=1.4,<2",
   # Razorpay 1.4.2 still imports pkg_resources at runtime.
   "setuptools<81",

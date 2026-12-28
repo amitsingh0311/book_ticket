@@ -2,7 +2,7 @@
 
 from functools import wraps
 
-from flask import current_app, jsonify, request
+from flask import current_app, g, jsonify, request
 
 
 def enforce_rate_limit(name: str, limit: int, window_seconds: int, identity: str | None = None):
@@ -19,6 +19,9 @@ def enforce_rate_limit(name: str, limit: int, window_seconds: int, identity: str
     except Exception:
         # Rate limiting is a guardrail, not a correctness dependency. A Redis
         # outage must not turn a valid PostgreSQL seat transaction into a lie.
+        if current_app.config["APP_ENV"] == "production" and name != "hold":
+            return jsonify({"error": {"code": "RATE_LIMIT_UNAVAILABLE", "message": "Try again later."}}), 503
+        g.redis_unavailable = True
         current_app.logger.warning("Rate limiter unavailable for %s", name)
     return None
 

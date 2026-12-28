@@ -1,24 +1,56 @@
 # Ticket Booking System
 
+For deployment, backups, monitoring and release checks, see the
+[production runbook](docs/production.md).
+
+For refund tracking, migration 0012 and worker configuration, see the
+[refund runbook](docs/refunds.md). Razorpay refunds are disabled by default.
+
 Learning-focused BookMyShow-style ticket booking system. The master plan in
 `TICKET_BOOKING_SYSTEM_MASTER_PLAN.md` is the source of truth.
 
-## Current milestone
+## Current architecture
 
-Milestone 0 — Foundation. Docker Desktop is currently used only for local
-PostgreSQL and Redis dependencies because the native Redis setup is unavailable
-on this Windows machine. The application itself runs natively.
+The existing Flask API remains the public gateway and keeps the current API
+paths. Catalogue routes can be routed to the standalone Catalog service with
+`CATALOG_SERVICE_URL`; Payment routes can be routed to their own process with
+`PAYMENT_SERVICE_URL`. Booking and seat inventory routes can be sent to the
+Booking/Inventory service; a separate consumer applies Kafka payment outcomes.
+Notifications is a separate Kafka consumer for email. Services currently share the legacy
+PostgreSQL tables during extraction; PostgreSQL remains authoritative and
+Redis keeps its cache, rate-limit, realtime, and Celery roles.
 
 ## Local dependencies
 
-Start the project-managed PostgreSQL and Redis containers:
+Start the local PostgreSQL, Redis, Kafka, Mailpit, API gateway, Catalog,
+Booking/Inventory, Payments, saga consumer, Celery, and Notifications services:
 
 ```powershell
-docker compose -f docker-compose.local.yml up -d
+docker compose --env-file backend/.env -f docker-compose.local.yml up -d --build
 ```
 
+Before the first start, copy `backend/.env.example` to `backend/.env`, set
+`INTERNAL_SERVICE_TOKEN` to the same long random value used by the API and
+Notifications service, and set the same `JWT_SECRET_KEY` for API, Catalog,
+and Payments. Pass that file to Compose so the shared values are interpolated:
+
+```powershell
+docker compose --env-file backend/.env -f docker-compose.local.yml up -d --build
+```
+For an existing local database, apply migrations with Alembic before relying
+on the API container. Mailpit's inbox is at `http://localhost:8025`.
+
+For native Flask development, run the API at port 5000 and Catalog at port
+5002 (`python catalog_service.py` from `backend/`), then set
+`CATALOG_SERVICE_URL=http://127.0.0.1:5002` in `backend/.env`. This quick mode
+keeps payments synchronous. Use Compose for the complete Kafka saga and email
+flow. In native mode, set `KAFKA_BOOTSTRAP_SERVERS=localhost:9092` and the
+internal service token, then run Celery worker and Beat for outbox publishing
+and hold cleanup.
+
 PostgreSQL is exposed on `localhost:5433` to avoid the existing native service
-on port `5432`. Redis is exposed on `localhost:6379`. Stop them when finished:
+on port `5432`. Redis is exposed on `localhost:6379`, Kafka on `localhost:9092`,
+and Mailpit SMTP/UI on ports `1025`/`8025`. Stop them when finished:
 
 ```powershell
 docker compose -f docker-compose.local.yml down
@@ -56,30 +88,28 @@ cd backend
 Use separate terminals:
 
 ```powershell
-# Terminal 1 — dependencies
-docker ps
+# Terminal 1 — complete backend stack
+docker compose --env-file backend/.env -f docker-compose.local.yml up -d --build
 
-# Terminal 2 — API
-cd backend
-.\.venv\Scripts\python.exe run.py
-
-# Terminal 3 — frontend
+# Terminal 2 — frontend
 cd frontend
 npm run dev -- --host=127.0.0.1
-
-# Terminal 4 — Celery worker, when background processing is needed
-cd backend
-.\.venv\Scripts\celery.exe -A celery_worker.celery worker --loglevel=INFO --pool=solo
 ```
 
 Open `http://127.0.0.1:5173/`. The API readiness response should show
 PostgreSQL and Redis as `ok`. Register a customer, select seats, hold them,
-and click Pay. The simulated payment should confirm the booking.
+and click Pay. Payments emits the outcome to Kafka; Booking/Inventory confirms
+asynchronously, then Notifications sends an email visible in Mailpit.
 
 Common failures:
 
-- `503 not_ready`: check that both dependency containers are running and that
+- `503 not_ready`: check that PostgreSQL and Redis are reachable and that
   `backend/.env` uses PostgreSQL port `5433` and Redis port `6379`.
+- No email appears in Mailpit: check Kafka, Celery worker and Beat, the
+  Notifications health endpoint at `http://localhost:5001/health/ready`, and
+  the internal service token shared by API and Notifications.
+- `PAYMENT_SUCCESS` but booking remains pending: inspect the booking consumer,
+  `payment.events.v1`, PostgreSQL migration `0009`, and the dead-letter topic.
 - `ECONNREFUSED`: the Flask or Vite process is not running on its documented
   port.
 - `EMAIL_ALREADY_REGISTERED`: use a new email or inspect the local database.

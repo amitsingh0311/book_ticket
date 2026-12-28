@@ -13,6 +13,12 @@ This project currently exposes Prometheus metrics at `/metrics`:
 - `ticket_booking_cache_operations_total`: cache hits, misses, successes, and
   errors by operation.
 
+The new service processes expose `/health/live` and `/health/ready` where
+applicable and log event IDs, delivery failures, and dead-letter routing.
+Kafka consumer lag and notification delivery counters are not yet exported as
+Prometheus metrics; inspect consumer logs and Kafka group offsets during this
+learning stage.
+
 The request middleware starts a timer before dispatch and records the result
 after the response. Cache helpers record outcomes without allowing metrics
 failure to change booking behavior. Prometheus is a monitoring library, not a

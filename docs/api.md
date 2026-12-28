@@ -4,8 +4,18 @@ All application routes use `/api/v1`.
 
 ## Authentication
 
-- `POST /auth/register` creates a customer and returns a user, access token,
-  and refresh token.
+- `POST /auth/register` accepts `email` and `full_name`, creates a pending
+  customer account, and sends a one-use password setup link. It returns `202`;
+  the user receives tokens only after setting the password.
+- `POST /auth/set-password` accepts the email link token and a password of at
+  least 10 characters, verifies the email, activates the account, and returns
+  access and refresh tokens.
+- `POST /auth/verification/resend` sends a replacement setup link for pending
+  accounts. Its response does not disclose whether an address exists.
+- `POST /auth/password-reset/request` accepts an email and sends a one-use
+  reset link when an active account exists; the response is generic.
+- `POST /auth/password-reset/confirm` accepts the reset token and a new
+  password, consumes the token, and revokes stored refresh sessions.
 - `POST /auth/login` authenticates an active user and returns the same token
   pair.
 - `POST /auth/refresh` rotates a refresh token. The previous token is revoked.
@@ -43,7 +53,7 @@ Passwords are never included in responses.
 
 ## Example customer sequence
 
-Register:
+Start registration:
 
 ```http
 POST /api/v1/auth/register
@@ -51,8 +61,13 @@ Content-Type: application/json
 ```
 
 ```json
-{"email":"customer@example.com","password":"correct horse battery","full_name":"Customer"}
+{"email":"customer@example.com","full_name":"Customer"}
 ```
+
+The email contains a link to set a password. Setup and reset links expire after
+30 minutes and can only be used once. Password action tokens are stored as
+hashes. Email delivery uses the Notifications service; local mail is visible in
+Mailpit.
 
 Hold seats:
 
@@ -72,5 +87,16 @@ with the same key and body returns the same response. A different body with
 the same key returns `409 IDEMPOTENCY_KEY_REUSED`.
 
 Create a booking with the returned hold ID, start payment with the booking ID,
-then simulate success. Booking confirmation changes payment, booking, hold,
-show seats, audit history, and the outbox event atomically.
+then simulate success. In the local single-process mode, payment and booking
+confirmation still use the legacy atomic transaction.
+
+When `PAYMENT_SERVICE_URL` is configured, the gateway forwards payment routes
+to the Payments service. In this deployment the callback returns `202` after
+payment state and a payment-outcome outbox row commit. The Booking/Inventory
+consumer then validates the hold and updates the booking asynchronously; poll
+`GET /bookings/{id}` until its status changes from `PENDING_PAYMENT`. A late
+success transitions the booking to `EXPIRED` and the payment to
+`REFUND_REQUIRED` through a compensating event.
+
+The private `GET /internal/users/{id}/email` endpoint is used only by
+Notifications and requires the configured `X-Internal-Service-Token` header.

@@ -1,20 +1,22 @@
-"""Read APIs for events and scheduled shows."""
+﻿"""Read APIs for events and scheduled shows."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from flask import Blueprint, current_app, jsonify, request
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 from sqlalchemy import or_
+from sqlalchemy.orm import joinedload
 
-from app.auth.routes import require_admin
-from app.common.cache import cache_delete, cache_delete_pattern, cache_get, cache_set
+from app.common.cache import cache_get, cache_set
 from app.extensions import db
-from app.models import Auditorium, Event, Seat, Show, ShowSeat, Venue
+from app.models import Auditorium, Event, Show, ShowSeat, Venue
 
 catalogue_bp = Blueprint("catalogue", __name__, url_prefix="/api/v1")
 
 
 class EventWriteRequest(BaseModel):
+    venue_id: int | None = None
+    poster_url: str | None = Field(None, max_length=2048, pattern=r"^https?://[^/ ]+")
     title: str = Field(min_length=1, max_length=250)
     description: str = Field(default="", max_length=5000)
     category: str = Field(min_length=1, max_length=50)
@@ -43,139 +45,15 @@ class ShowWriteRequest(BaseModel):
     ends_at: datetime
     booking_opens_at: datetime
     booking_closes_at: datetime
-    price: str = Field(default="250.00", pattern=r"^\d+(\.\d{1,2})?$")
-
-
-def admin_failure(code: str, message: str, status: int):
-    return jsonify({"error": {"code": code, "message": message}}), status
-
-
-@catalogue_bp.post("/admin/venues")
-def admin_create_venue():
-    failure = require_admin()
-    if failure:
-        return failure
-    try:
-        body = VenueWriteRequest.model_validate(request.get_json(silent=True) or {})
-    except ValidationError as exc:
-        return admin_failure("VALIDATION_ERROR", exc.errors()[0]["msg"], 400)
-    venue = Venue(**body.model_dump())
-    db.session.add(venue)
-    db.session.commit()
-    return jsonify({"venue": {"id": venue.id, "name": venue.name, "city": venue.city, "address": venue.address, "timezone": venue.timezone}}), 201
-
-
-@catalogue_bp.post("/admin/auditoriums")
-def admin_create_auditorium():
-    failure = require_admin()
-    if failure:
-        return failure
-    try:
-        body = AuditoriumWriteRequest.model_validate(request.get_json(silent=True) or {})
-    except ValidationError as exc:
-        return admin_failure("VALIDATION_ERROR", exc.errors()[0]["msg"], 400)
-    if not db.session.get(Venue, body.venue_id):
-        return admin_failure("VENUE_NOT_FOUND", "Venue not found.", 404)
-    auditorium = Auditorium(venue_id=body.venue_id, name=body.name)
-    for row in body.row_labels:
-        if not row.strip() or len(row) > 10:
-            return admin_failure("VALIDATION_ERROR", "Row labels must be non-empty and at most 10 characters.", 400)
-        for number in range(1, body.seats_per_row + 1):
-            auditorium.seats.append(Seat(row_label=row.strip().upper(), seat_number=number, category="STANDARD"))
-    db.session.add(auditorium)
-    db.session.commit()
-    return jsonify({"auditorium": {"id": auditorium.id, "venue_id": auditorium.venue_id, "name": auditorium.name, "seat_count": len(auditorium.seats)}}), 201
-
-
-@catalogue_bp.post("/admin/shows")
-def admin_create_show():
-    failure = require_admin()
-    if failure:
-        return failure
-    try:
-        body = ShowWriteRequest.model_validate(request.get_json(silent=True) or {})
-    except ValidationError as exc:
-        return admin_failure("VALIDATION_ERROR", exc.errors()[0]["msg"], 400)
-    if body.ends_at <= body.starts_at or body.booking_closes_at <= body.booking_opens_at:
-        return admin_failure("INVALID_SCHEDULE", "Show and booking windows must have a positive duration.", 400)
-    event = db.session.get(Event, body.event_id)
-    auditorium = db.session.get(Auditorium, body.auditorium_id)
-    if not event or event.status != "ACTIVE":
-        return admin_failure("EVENT_NOT_FOUND", "Event not found.", 404)
-    if not auditorium:
-        return admin_failure("AUDITORIUM_NOT_FOUND", "Auditorium not found.", 404)
-    if not auditorium.seats:
-        return admin_failure("AUDITORIUM_EMPTY", "An auditorium must contain active seats.", 422)
-    show = Show(
-        event_id=body.event_id,
-        auditorium_id=body.auditorium_id,
-        starts_at=body.starts_at,
-        ends_at=body.ends_at,
-        booking_opens_at=body.booking_opens_at,
-        booking_closes_at=body.booking_closes_at,
-    )
-    show.show_seats = [ShowSeat(seat=seat, price=body.price) for seat in auditorium.seats if seat.active]
-    db.session.add(show)
-    db.session.commit()
-    cache_delete(f"catalogue:event:{body.event_id}:shows")
-    return jsonify({"show": show_response(show), "seat_count": len(show.show_seats)}), 201
-
-
-@catalogue_bp.post("/admin/events")
-def admin_create_event():
-    failure = require_admin()
-    if failure:
-        return failure
-    try:
-        body = EventWriteRequest.model_validate(request.get_json(silent=True) or {})
-    except ValidationError as exc:
-        return admin_failure("VALIDATION_ERROR", exc.errors()[0]["msg"], 400)
-    event = Event(**body.model_dump())
-    db.session.add(event)
-    db.session.commit()
-    cache_delete_pattern("catalogue:events:*")
-    return jsonify({"event": event_response(event)}), 201
-
-
-@catalogue_bp.patch("/admin/events/<int:event_id>")
-def admin_update_event(event_id: int):
-    failure = require_admin()
-    if failure:
-        return failure
-    event = db.session.get(Event, event_id)
-    if not event:
-        return admin_failure("EVENT_NOT_FOUND", "Event not found.", 404)
-    try:
-        body = EventWriteRequest.model_validate(request.get_json(silent=True) or {})
-    except ValidationError as exc:
-        return admin_failure("VALIDATION_ERROR", exc.errors()[0]["msg"], 400)
-    for key, value in body.model_dump().items():
-        setattr(event, key, value)
-    db.session.commit()
-    cache_delete(f"catalogue:event:{event_id}")
-    cache_delete_pattern("catalogue:events:*")
-    return jsonify({"event": event_response(event)}), 200
-
-
-@catalogue_bp.delete("/admin/events/<int:event_id>")
-def admin_deactivate_event(event_id: int):
-    failure = require_admin()
-    if failure:
-        return failure
-    event = db.session.get(Event, event_id)
-    if not event:
-        return admin_failure("EVENT_NOT_FOUND", "Event not found.", 404)
-    event.status = "INACTIVE"
-    db.session.commit()
-    cache_delete(f"catalogue:event:{event_id}", f"catalogue:event:{event_id}:shows")
-    cache_delete_pattern("catalogue:events:*")
-    return "", 204
+    price: str = Field(default="250.00", pattern=r"^[0-9]{1,8}(\.[0-9]{1,2})?$")
+    tier_prices: dict[str, str] = Field(default_factory=dict)
 
 
 def event_response(event: Event) -> dict:
     return {
         "id": event.id,
         "title": event.title,
+        "poster_url": event.poster_url,
         "description": event.description,
         "category": event.category,
         "language": event.language,
@@ -185,16 +63,19 @@ def event_response(event: Event) -> dict:
 
 
 def show_response(show: Show) -> dict:
+    def iso(value):
+        return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat()
+
     return {
         "id": show.id,
         "event_id": show.event_id,
         "event_title": show.event.title,
         "venue": {"id": show.auditorium.venue.id, "name": show.auditorium.venue.name, "city": show.auditorium.venue.city},
         "auditorium": {"id": show.auditorium.id, "name": show.auditorium.name},
-        "starts_at": show.starts_at.isoformat(),
-        "ends_at": show.ends_at.isoformat(),
-        "booking_opens_at": show.booking_opens_at.isoformat(),
-        "booking_closes_at": show.booking_closes_at.isoformat(),
+        "starts_at": iso(show.starts_at),
+        "ends_at": iso(show.ends_at),
+        "booking_opens_at": iso(show.booking_opens_at),
+        "booking_closes_at": iso(show.booking_closes_at),
         "status": show.status,
     }
 
@@ -291,7 +172,7 @@ def show_seats(show_id: int):
     if not show or show.status != "SCHEDULED" or show.event.status != "ACTIVE":
         return jsonify({"error": {"code": "SHOW_NOT_FOUND", "message": "Show not found."}}), 404
     inventory = db.session.scalars(
-        db.select(ShowSeat).where(ShowSeat.show_id == show_id).order_by(ShowSeat.seat_id)
+        db.select(ShowSeat).options(joinedload(ShowSeat.seat)).where(ShowSeat.show_id == show_id).order_by(ShowSeat.seat_id)
     ).all()
     response = {
         "show_id": show_id,
@@ -301,7 +182,9 @@ def show_seats(show_id: int):
                 "seat_id": item.seat_id,
                 "row_label": item.seat.row_label,
                 "seat_number": item.seat.seat_number,
-                "category": item.seat.category,
+                "category": item.category,
+                "accessible": item.accessible,
+                "aisle_after": item.aisle_after,
                 "price": str(item.price),
                 "status": item.status,
                 "version": item.version,
