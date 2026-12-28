@@ -44,11 +44,12 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: ci_only
           PGDATABASE: postgres
-          BACKUP_DIR: ${{ runner.temp }}/backups
         run: |
           (cd backend && alembic upgrade head)
-          sh infra/release/backup.sh
-          sh infra/release/restore-drill.sh "$BACKUP_DIR"/tonight-*.dump
+          # Match the client tools to the service, independent of the runner image.
+          docker run --rm --network host -v "$PWD/infra/release:/ops:ro" \
+            -e PGHOST -e PGUSER -e PGPASSWORD -e PGDATABASE postgres:16-alpine \
+            sh -ec 'sh /ops/backup.sh; sh /ops/restore-drill.sh /backups/tonight-*.dump'
       - name: Customer and admin UI
         working-directory: frontend
         run: |
